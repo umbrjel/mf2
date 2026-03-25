@@ -14,7 +14,7 @@ class StateManager:
         self.current = self.states["menu"]
         self.running = True
 
-    def change_state(self, new_state):
+    def change_state(self, new_state, context=None):
         self.current.clean()
         self.current = self.states[new_state]
         self.current.setup()
