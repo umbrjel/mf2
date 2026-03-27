@@ -1,6 +1,7 @@
 import pygame
 from pygame.surface import Surface
 
+from game.entities.background import Background
 from game.entities.text import Text
 from game.state.state import State
 
@@ -82,6 +83,7 @@ class SelectionLabel:
 class SelectionState(State):
     def __init__(self, manager) -> None:
         super().__init__(manager)
+        self.background = Background(manager, "select_bg.jpg", True)
         self.selection_boxes = SelectionBoxes(self.manager)
         self.cursor = SelectionCursor(
             self.selection_boxes.boxes_initial_x,
@@ -117,6 +119,7 @@ class SelectionState(State):
         )
 
     def draw(self, screen: Surface) -> None:
+        self.background.draw(screen)
         self.selection_boxes.draw(screen)
         self.cursor.draw(screen, self.cursor.rect.x)
         self.label.draw(screen, self.selection_boxes.boxes[self.selected].name)

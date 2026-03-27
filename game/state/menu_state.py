@@ -1,30 +1,8 @@
 import pygame
 
+from game.entities.background import Background
 from game.entities.text import Text
 from game.state.state import State
-
-
-class MenuScreenBackground:
-    def __init__(self, manager) -> None:
-        self.manager = manager
-        self.size = (self.manager.settings.width, self.manager.settings.height)
-        self.background = self._load_background()
-        self.bg_overlay = self._build_overlay()
-
-    def _load_background(self):
-        path = self.manager.assets / "imgs" / "menu_wp.jpg"
-        img = pygame.image.load(path).convert()
-        img = pygame.transform.scale(img, self.size)
-        return img
-
-    def _build_overlay(self):
-        overlay = pygame.Surface(self.size, pygame.SRCALPHA)
-        overlay.fill((0, 0, 0, 160))
-        return overlay
-
-    def draw(self, screen):
-        screen.blit(self.background, (0, 0))
-        screen.blit(self.bg_overlay, (0, 0))
 
 
 class MenuOption:
@@ -104,7 +82,7 @@ class MenuScreenTitle:
 class MenuState(State):
     def __init__(self, manager) -> None:
         super().__init__(manager)
-        self.background = MenuScreenBackground(manager)
+        self.background = Background(manager, "menu_bg.jpg", True)
         self.menu = Menu(manager)
         self.title = MenuScreenTitle(manager)
 
