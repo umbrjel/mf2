@@ -1,4 +1,5 @@
 import json
+from enum import Enum, StrEnum, auto
 from json.decoder import JSONDecodeError
 from pathlib import Path
 from typing import Any, Dict, List
@@ -6,6 +7,14 @@ from typing import Any, Dict, List
 import pygame
 from pygame.event import Event
 from pygame.surface import Surface
+
+
+class State(StrEnum):
+    IDLE = "idle"
+    WALKING = "walk"
+    JUMPING = "jump"
+    ATTACK1 = "attack1"
+    ATTACK2 = "attack2"
 
 
 class Animation:
@@ -46,80 +55,206 @@ class Animation:
         screen.blit(self.frames[self.frame], (x, y))
 
 
+class Animator:
+    def __init__(self, sheets: Dict[str, List[Surface]]) -> None:
+        self.sheets = sheets
+        self.state = State.IDLE
+        self.animation = Animation(sheets[State.IDLE], 0.3)
+
+    def set_animation(self, new_state: State) -> None:
+        speed = 0.075 if new_state in [State.ATTACK1, State.ATTACK2] else 0.3
+
+        if new_state != self.state:
+            self.state = new_state
+            self.animation = Animation(self.sheets[new_state], speed)
+
+    def finished(self) -> bool:
+        return self.animation.frame == len(self.animation.frames) - 1
+
+    def update(self, dt: float, state: State) -> None:
+        self.set_animation(state)
+        self.animation.update(dt)
+
+    def draw(self, screen: Surface, x: float, y: float) -> None:
+        x -= 220
+        y -= 175
+        self.animation.draw(screen, x, y)
+
+
+class Command(Enum):
+    LWALK = auto()
+    RWALK = auto()
+    JUMP = auto()
+    ATTACK1 = auto()
+    ATTACK2 = auto()
+
+
+class InputController:
+    LAYOUT1 = {
+        Command.ATTACK1: pygame.K_a,
+        Command.ATTACK2: pygame.K_s,
+        Command.RWALK: pygame.K_RIGHT,
+        Command.LWALK: pygame.K_LEFT,
+        Command.JUMP: pygame.K_UP,
+    }
+
+    LAYOUT2 = {
+        Command.ATTACK1: pygame.K_e,
+        Command.ATTACK2: pygame.K_r,
+        Command.RWALK: pygame.K_6,
+        Command.LWALK: pygame.K_4,
+        Command.JUMP: pygame.K_8,
+    }
+
+    def __init__(self, layout=1) -> None:
+        self.layout = self.LAYOUT1
+        if layout != 1:
+            self.layout = self.LAYOUT2
+
+    def get_event_commands(self, events: List[Event]) -> Dict[Command, bool]:
+        commands = {Command.ATTACK1: False, Command.ATTACK2: False}
+        for e in events:
+            if e.type == pygame.KEYDOWN:
+                commands[Command.ATTACK1] = e.key == self.layout[Command.ATTACK1]
+                commands[Command.ATTACK2] = e.key == self.layout[Command.ATTACK2]
+
+        return commands
+
+    def get_pressed_commands(self) -> Dict[Command, bool]:
+        keys = pygame.key.get_pressed()
+        return {
+            Command.RWALK: keys[self.layout[Command.RWALK]],
+            Command.LWALK: keys[self.layout[Command.LWALK]],
+            Command.JUMP: keys[self.layout[Command.JUMP]],
+        }
+
+
+class Body:
+    JUMP_HEIGHT = -20
+    JUMP_LENGTH = 3
+    FLOOR_Y = 545
+
+    def __init__(self, x: float, w: int, h: int) -> None:
+        self.rect = pygame.Rect(x, self.FLOOR_Y, w, h)
+        self.gravity = 1
+        self.floor = self.FLOOR_Y
+        self.vx = 0
+        self.vy = 0
+
+    def walk(self, dt: float, direction: int) -> None:
+        if self.rect.x < 0:
+            self.rect.x = 0
+        elif self.rect.x > 1220:
+            self.rect.x = 1220
+        else:
+            self.rect.x += int(230 * dt) * direction
+
+    def jump(self, direction=0) -> None:
+        self.vx = self.JUMP_LENGTH * direction
+        self.vy = self.JUMP_HEIGHT
+
+    def on_floor(self) -> bool:
+        return self.rect.y >= self.floor
+
+    def update(self, dt: float) -> None:
+        self.vy += self.gravity
+        self.rect.x += self.vx
+        self.rect.y += self.vy
+
+        if self.rect.y >= self.floor:
+            self.rect.y = int(self.floor)
+            self.vy = 0
+            self.vx = 0
+
+    def draw(self, screen: Surface) -> None:
+        pygame.draw.rect(screen, (255, 76, 87), self.rect)
+
+
+class Attack:
+    def __init__(self, body: Body) -> None:
+        self.body = body
+        self.rect = pygame.Rect(0, 0, 0, 0)
+        self.ready = True
+
+    def update(self, frame: int) -> None:
+        if frame == 3 and self.ready:
+            self.rect.x = self.body.rect.x + self.body.rect.w
+            self.rect.y = self.body.rect.y - 40
+            self.rect.size = (80, 110)
+            self.ready = False
+        else:
+            self.rect.size = (0, 0)
+
+    def draw(self, screen: Surface) -> None:
+        pygame.draw.rect(screen, (22, 76, 0), self.rect)
+
+
 class Character:
     FLOOR_Y = 360
 
     def __init__(
-        self,
-        name: str,
-        portrait: Surface,
-        sheets: Dict[str, List[Surface]],
-        state: str,
-        animation: Animation,
+        self, name: str, initial_x: float, animator: Animator, key_layout=1
     ) -> None:
         self.name = name
-        self.x = 0
-        self.y = self.FLOOR_Y
-        self.portrait = portrait
-        self.sheets = sheets
-        self.state = state
-        self.animation = animation
+        self.state = State.IDLE
+        self.input = InputController(key_layout)
+        self.body = Body(initial_x, 60, 130)
+        self.animator = animator
+        self.attack1 = Attack(self.body)
 
-        self.gravity = 0.8
-        self.x_velocity = 0
-        self.y_velocity = 0
+    def handle_events(self, events: List[Event]):
+        cmd = self.input.get_event_commands(events)
 
-    def handle_events(self, events: List[Event]) -> None:
-        for event in events:
-            if event.type == pygame.KEYDOWN:
-                pass
+        if cmd[Command.ATTACK1]:
+            self.attack1.ready = True
+            self.state = State.ATTACK1
 
-    def set_state(self, new_state) -> None:
-        if self.state != new_state:
-            self.state = new_state
-            self.animation = Animation(self.sheets[self.state], 0.2)
+        if cmd[Command.ATTACK2]:
+            self.state = State.ATTACK2
 
     def update(self, dt: float) -> None:
-        keys = pygame.key.get_pressed()
-        on_floor = self.y >= self.FLOOR_Y
+        if self.state in (State.ATTACK1, State.ATTACK2):
+            self.body.update(dt)
+            self.attack1.update(self.animator.animation.frame)
+            self.animator.update(dt, self.state)
 
-        if keys[pygame.K_RIGHT]:
-            self.x += dt * 200
-            if on_floor:
-                self.set_state("walk")
+            if self.animator.finished():
+                self.state = State.IDLE
 
-        if keys[pygame.K_LEFT]:
-            self.x -= dt * 200
-            if on_floor:
-                self.set_state("walk")
+            return
 
-        if keys[pygame.K_UP] and on_floor:
-            if keys[pygame.K_RIGHT]:
-                self.x_velocity = 5
-            elif keys[pygame.K_LEFT]:
-                self.x_velocity = -5
-            else:
-                self.x_velocity = 0
+        cmd = self.input.get_pressed_commands()
 
-            self.y_velocity = -18
-            self.set_state("jump")
+        if self.body.on_floor():
+            self.state = State.IDLE
 
-        self.x += self.x_velocity
-        self.y_velocity += self.gravity
-        self.y += self.y_velocity
+        if cmd[Command.RWALK]:
+            self.body.walk(dt, 1)
+            if self.body.on_floor():
+                self.state = State.WALKING
 
-        if self.y >= self.FLOOR_Y:
-            self.y = self.FLOOR_Y
-            self.x_velocity = 0
-            self.y_velocity = 0
+        if cmd[Command.LWALK]:
+            self.body.walk(dt, -1)
+            if self.body.on_floor():
+                self.state = State.WALKING
 
-            if not (keys[pygame.K_LEFT] or keys[pygame.K_RIGHT]):
-                self.set_state("idle")
+        if cmd[Command.JUMP] and self.body.on_floor():
+            direction = 0
+            if cmd[Command.RWALK]:
+                direction = 1
+            if cmd[Command.LWALK]:
+                direction = -1
 
-        self.animation.update(dt)
+            self.body.jump(direction)
+            self.state = State.JUMPING
+
+        self.body.update(dt)
+        self.animator.update(dt, self.state)
 
     def draw(self, screen: Surface) -> None:
-        self.animation.draw(screen, self.x, self.y)
+        self.body.draw(screen)
+        self.attack1.draw(screen)
+        self.animator.draw(screen, self.body.rect.x, self.body.rect.y)
 
 
 class CharacterFactory:
@@ -127,11 +262,11 @@ class CharacterFactory:
     FRAME_HEIGHT = 200
     SCALAR = 2.5
     SPRITESHEETS = [
-        "idle",
-        "walk",
-        "jump",
-        "attack1",
-        "attack2",
+        State.IDLE,
+        State.WALKING,
+        State.JUMPING,
+        State.ATTACK1,
+        State.ATTACK2,
     ]
 
     def __init__(self, dir_path: Path) -> None:
@@ -178,25 +313,21 @@ class CharacterFactory:
     def _load_sheets(self, dirpath: Path) -> Dict[str, List[Surface]]:
         sheets: Dict[str, List[Surface]] = {}
         for sheet in self.SPRITESHEETS:
-            sheetpath = dirpath / f"{sheet}.png"
+            sheetpath = dirpath / f"{sheet.value}.png"
             sheets[sheet] = self._load_frames(
                 sheetpath, self.FRAME_WIDTH, self.FRAME_HEIGHT, self.SCALAR
             )
 
         return sheets
 
-    def get_char(self, name: str):
+    def get_char(self, name: str, initial_x, key_layout=1):
         name = name.strip().lower().replace(" ", "_")
         path = self.dir_path / name
 
         settings = self._load_settings(path)
         sheets = self._load_sheets(path)
-        animation = Animation(sheets["idle"], 0.3)
+        animator = Animator(sheets)
 
         return Character(
-            name=settings.get("name", "NO NAME"),
-            portrait=self._load_portrait(path),
-            sheets=sheets,
-            state="idle",
-            animation=animation,
+            settings.get("name", "NO NAME"), initial_x, animator, key_layout
         )
