@@ -3,6 +3,7 @@ from pygame.event import Event
 from game.characters import CharacterFactory
 from game.entities.background import Background
 from game.state.state import State
+from game.entities.healthbar import HealthBar
 
 
 class PlayState(State):
@@ -12,6 +13,9 @@ class PlayState(State):
         self.factory = CharacterFactory(manager.assets)
         self.char = self.factory.get_char("kenshi", 100)
         self.pc = self.factory.get_char("kenshi", 600, 2)
+
+        self.bar1 = HealthBar(50, 30)       # canto esquerdo
+        self.bar2 = HealthBar(830, 30)      # canto direito
 
     def setup(self) -> None:
         pass
@@ -24,9 +28,13 @@ class PlayState(State):
         self.char.update(dt)
         self.pc.update(dt)
         if self.char.attack1.rect.colliderect(self.pc.body.rect):
-            print("DAMAGE")
+          #  print("DAMAGE")
+            self.pc.take_damage(10)
 
     def draw(self, screen) -> None:
         self.background.draw(screen)
         self.char.draw(screen)
         self.pc.draw(screen)
+        #---
+        self.bar1.draw(screen, self.char.hp, self.char.max_hp)
+        self.bar2.draw(screen, self.pc.hp, self.pc.max_hp)

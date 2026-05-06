@@ -90,6 +90,7 @@ class Command(Enum):
 
 
 class InputController:
+
     LAYOUT1 = {
         Command.ATTACK1: pygame.K_a,
         Command.ATTACK2: pygame.K_s,
@@ -201,6 +202,11 @@ class Character:
         self.body = Body(initial_x, 60, 130)
         self.animator = animator
         self.attack1 = Attack(self.body)
+        self.hp = 100       
+        self.max_hp = 200   
+
+    def take_damage(self, amount):
+        self.hp = max(0, self.hp - amount)
 
     def handle_events(self, events: List[Event]):
         cmd = self.input.get_event_commands(events)
